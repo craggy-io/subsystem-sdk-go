@@ -2,7 +2,7 @@
 // Go provider kit (servekit). It implements the whole fixture contract in
 // sdk/spec/conformance, so the suite can be run against the kit itself:
 // the four required capabilities, and the optional log, host-call, hints,
-// migrate, notify, changed, streams, contributions, types and context parts. It is a test
+// migrate, notify, changed, streams, contributions, types, context and oversize parts. It is a test
 // fixture, not an example to copy.
 package main
 
@@ -215,7 +215,25 @@ func main() {
 			return out, nil
 		}, registry.WithEffects(registry.ReadOnly|registry.Idempotent))
 
-	if err := servekit.Serve("conformance-fixture-go", []registry.Capability{echo, progress, slow, fail, wrap, remember, touch, heard, count, contributed, declare, whoami}, host); err != nil {
+	type sized struct {
+		Bytes int `json:"bytes,omitempty"`
+	}
+	big := registry.Func(ns+".big", "Answer with text of a given size",
+		func(ctx context.Context, in sized) (text, error) {
+			return text{Text: strings.Repeat("x", in.Bytes)}, nil
+		}, registry.WithEffects(registry.ReadOnly|registry.Idempotent))
+
+	bigcall := registry.Func(ns+".bigcall", "Send text of a given size through the host",
+		func(ctx context.Context, in sized) (map[string]int, error) {
+			var out text
+			if err := host.CallInto(ctx, "examplego.echo@1", text{Text: strings.Repeat("x", in.Bytes)}, &out); err != nil {
+				return nil, err
+			}
+			return map[string]int{"sent": len(out.Text)}, nil
+		}, registry.WithEffects(registry.ReadOnly|registry.Idempotent))
+	bigcall.Requires = []string{"examplego.echo@1"}
+
+	if err := servekit.Serve("conformance-fixture-go", []registry.Capability{echo, progress, slow, fail, wrap, remember, touch, heard, count, contributed, declare, whoami, big, bigcall}, host); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

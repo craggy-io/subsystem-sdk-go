@@ -6,10 +6,11 @@
 package servekit
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"slices"
 	"strings"
@@ -224,6 +225,12 @@ func (h *Host) Call(ctx context.Context, ref string, in any) (json.RawMessage, e
 		return nil, fmt.Errorf("%w: subsystem transport not bound", subsystem.ErrUnavailable)
 	}
 	if err := send(subsystem.Envelope{Type: subsystem.MsgHostCall, ID: callID, Call: fmt.Sprint(seq), Capability: ref, Input: raw}); err != nil {
+		// A host-call over the size limit is never written: this call
+		// fails, and the subsystem goes on serving.
+		var long *tooLong
+		if errors.As(err, &long) {
+			return nil, registry.Errorf(registry.Internal, "%s", subsystem.TooLarge("the input of the host-call "+ref, long.size).Message)
+		}
 		return nil, err
 	}
 	select {
@@ -284,7 +291,7 @@ func Serve(name string, caps []registry.Capability, host *Host, groups ...[]regi
 			return err
 		}
 	}
-	s := &server{reg: reg, host: host, enc: json.NewEncoder(os.Stdout), cancels: map[string]context.CancelFunc{}}
+	s := &server{reg: reg, host: host, out: os.Stdout, cancels: map[string]context.CancelFunc{}}
 	// Drain, or the host closing stdin: answer the calls in flight, then
 	// exit.
 	defer s.running.Wait()
@@ -293,11 +300,22 @@ func Serve(name string, caps []registry.Capability, host *Host, groups ...[]regi
 		host.send = s.send
 		host.mu.Unlock()
 	}
-	sc := bufio.NewScanner(os.Stdin)
-	sc.Buffer(make([]byte, 64<<10), subsystem.MaxMessageBytes)
-	for sc.Scan() {
+	lines := subsystem.NewLineReader(os.Stdin)
+	for {
+		line, err := lines.Next()
+		var long *subsystem.OversizeLine
+		switch {
+		case errors.As(err, &long):
+			// One line too long is passed over; the stream goes on.
+			s.oversize(long)
+			continue
+		case err == io.EOF:
+			return nil
+		case err != nil:
+			return err
+		}
 		var e subsystem.Envelope
-		if json.Unmarshal(sc.Bytes(), &e) != nil {
+		if json.Unmarshal(line, &e) != nil {
 			continue
 		}
 		switch e.Type {
@@ -361,13 +379,42 @@ func Serve(name string, caps []registry.Capability, host *Host, groups ...[]regi
 			})
 		}
 	}
-	return sc.Err()
+}
+
+// oversize answers for a line from the host that was over the size limit
+// and passed over. A host never writes one; if one arrives all the same,
+// the call or the host-call it names is failed, so nothing waits for a
+// message that will not be read.
+func (s *server) oversize(long *subsystem.OversizeLine) {
+	fields := long.Fields()
+	switch id := fields["id"]; {
+	case fields["type"] == subsystem.MsgInvoke && id != "":
+		s.failed(id, subsystem.TooLarge("the invoke of "+fields["capability"], long.Size))
+	case fields["type"] == subsystem.MsgHostReply && id != "" && s.host != nil:
+		s.host.mu.Lock()
+		ch := s.host.waiters[id+"/"+fields["call"]]
+		s.host.mu.Unlock()
+		if ch != nil {
+			ch <- subsystem.Envelope{Type: subsystem.MsgHostReply, ID: id, Call: fields["call"],
+				Error: subsystem.TooLarge("the answer to a host-call", long.Size)}
+		}
+	default:
+		fmt.Fprintln(os.Stderr, "servekit: passed over "+long.Error())
+	}
+}
+
+// tooLong is send's error for a message over the size limit, which was not
+// written.
+type tooLong struct{ size int64 }
+
+func (e *tooLong) Error() string {
+	return fmt.Sprintf("a message of %d bytes is over the %d limit and was not sent", e.size, subsystem.MaxMessageBytes)
 }
 
 type server struct {
 	reg  *registry.Registry
 	host *Host
-	enc  *json.Encoder
+	out  io.Writer
 	wmu  sync.Mutex
 	mu   sync.Mutex
 	// cancels holds, for each call in flight, what a cancel message runs.
@@ -375,10 +422,36 @@ type server struct {
 	running sync.WaitGroup
 }
 
+// send writes one message as one line. A message over the size limit is
+// never written: the protocol's rule is the sender's to keep, and what the
+// message was for fails instead (answer, Host.Call).
 func (s *server) send(e subsystem.Envelope) error {
+	line, err := json.Marshal(e)
+	if err != nil {
+		return err
+	}
+	if len(line) > subsystem.MaxMessageBytes {
+		return &tooLong{size: int64(len(line))}
+	}
 	s.wmu.Lock()
 	defer s.wmu.Unlock()
-	return s.enc.Encode(e)
+	_, err = s.out.Write(append(line, '\n'))
+	return err
+}
+
+// answer ends a call with its result. A result too large for one message
+// ends the call with an error that says so, and the process goes on
+// serving.
+func (s *server) answer(e subsystem.Envelope, out json.RawMessage) {
+	var long *tooLong
+	if err := s.send(subsystem.Envelope{Type: subsystem.MsgResult, ID: e.ID, Output: out}); errors.As(err, &long) {
+		s.failed(e.ID, subsystem.TooLarge("the result of "+e.Capability, long.size))
+	}
+}
+
+// failed ends a call with a wire error as it stands.
+func (s *server) failed(id string, ce *subsystem.CallError) {
+	_ = s.send(subsystem.Envelope{Type: subsystem.MsgError, ID: id, Error: ce})
 }
 
 func (s *server) describe() []subsystem.Descriptor {
@@ -489,7 +562,7 @@ func (s *server) invoke(ctx context.Context, e subsystem.Envelope) {
 		s.fail(e.ID, err)
 		return
 	}
-	_ = s.send(subsystem.Envelope{Type: subsystem.MsgResult, ID: e.ID, Output: out})
+	s.answer(e, out)
 }
 
 // migrate answers the reserved $migrate invoke with the subsystem's own
@@ -553,7 +626,7 @@ func (s *server) contributions(ctx context.Context, e subsystem.Envelope) {
 		s.fail(e.ID, err)
 		return
 	}
-	_ = s.send(subsystem.Envelope{Type: subsystem.MsgResult, ID: e.ID, Output: out})
+	s.answer(e, out)
 }
 
 func (s *server) fail(id string, err error) {
