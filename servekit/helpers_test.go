@@ -6,10 +6,13 @@ import (
 	"errors"
 	"io"
 	"iter"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/craggy-io/capability-services/registry"
+	subsystem "github.com/craggy-io/subsystem-sdk-go"
 )
 
 // calls answers every call with one reply and counts them.
@@ -139,5 +142,34 @@ func TestPagesReaderAsksForAPageOnlyWhenItIsRead(t *testing.T) {
 	_ = r.Close()
 	if _, err := r.Read(buf); err == nil || asked != 1 {
 		t.Fatalf("after Close: err %v, %d pages asked for", err, asked)
+	}
+}
+
+func TestConcurrentChunksKeepWireOrder(t *testing.T) {
+	h := NewHost()
+	h.streams = true
+	started := make(chan struct{})
+	written := make(chan int64, 2)
+	h.send = func(e subsystem.Envelope) error {
+		if string(e.Data) == "1" {
+			close(started)
+			time.Sleep(20 * time.Millisecond)
+		}
+		written <- e.Seq
+		return nil
+	}
+	ctx := withCallID(context.Background(), "call")
+	var wg sync.WaitGroup
+	send := func(n int) {
+		if err := h.Chunk(ctx, "out", n); err != nil {
+			t.Error(err)
+		}
+	}
+	wg.Go(func() { send(1) })
+	<-started
+	wg.Go(func() { send(2) })
+	wg.Wait()
+	if got := []int64{<-written, <-written}; !slices.Equal(got, []int64{1, 2}) {
+		t.Fatalf("on the wire: %v, want 1, 2", got)
 	}
 }

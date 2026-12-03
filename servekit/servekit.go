@@ -13,7 +13,6 @@ import (
 	"io"
 	"os"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -37,8 +36,6 @@ type Host struct {
 	// was ever called.
 	types    []subsystem.TypeDecl
 	declared bool
-	// chunkSeq counts the chunks sent on each channel of each call.
-	chunkSeq map[string]int64
 	// channels are the stream channels of each capability, by name@version.
 	channels map[string][]subsystem.Channel
 	// OnInvoke, when set, runs at the start of every invoke with that
@@ -71,7 +68,7 @@ type Host struct {
 
 // NewHost builds an unbound Host for wiring domain ports.
 func NewHost() *Host {
-	return &Host{waiters: map[string]chan subsystem.Envelope{}, chunkSeq: map[string]int64{}, channels: map[string][]subsystem.Channel{}}
+	return &Host{waiters: map[string]chan subsystem.Envelope{}, channels: map[string][]subsystem.Channel{}}
 }
 
 // Channels declares the stream channels a capability sends chunks on, by
@@ -94,7 +91,7 @@ func (h *Host) Notify(topic string) { h.notifyFrom("", topic) }
 // belongs to. The host is told which call, and so knows the lab the change
 // happened in: the subsystems that subscribe to the topic are told there.
 func (h *Host) NotifyFrom(ctx context.Context, topic string) {
-	callID, _ := ctx.Value(callIDKey{}).(string)
+	callID := currentCallID(ctx)
 	h.notifyFrom(callID, topic)
 }
 
@@ -149,36 +146,44 @@ func (h *Host) Chunk(ctx context.Context, channel string, item any) error {
 	if len(data) > subsystem.MaxChunkBytes {
 		return fmt.Errorf("%w: a chunk of %d bytes is over the %d limit", subsystem.ErrInvalid, len(data), subsystem.MaxChunkBytes)
 	}
-	callID, _ := ctx.Value(callIDKey{}).(string)
+	call, _ := ctx.Value(callIDKey{}).(*wireCall)
 	h.mu.Lock()
 	send, ok := h.send, h.streams
-	var seq int64
-	if ok && callID != "" {
-		h.chunkSeq[callID+"/"+channel]++
-		seq = h.chunkSeq[callID+"/"+channel]
-	}
 	h.mu.Unlock()
-	if !ok || send == nil || callID == "" {
+	if !ok || send == nil || call == nil || call.id == "" {
 		return nil
 	}
-	return send(subsystem.Envelope{Type: subsystem.MsgChunk, ID: callID, Channel: channel, Seq: seq, Data: data})
-}
-
-// forget drops what the host keeps for a call that has ended.
-func (h *Host) forget(callID string) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	for key := range h.chunkSeq {
-		if strings.HasPrefix(key, callID+"/") {
-			delete(h.chunkSeq, key)
-		}
+	call.mu.Lock()
+	defer call.mu.Unlock()
+	if call.chunks == nil {
+		call.chunks = map[string]int64{}
 	}
+	seq := call.chunks[channel] + 1
+	if err := send(subsystem.Envelope{Type: subsystem.MsgChunk, ID: call.id, Channel: channel, Seq: seq, Data: data}); err != nil {
+		return err
+	}
+	call.chunks[channel] = seq
+	return nil
 }
 
 type callIDKey struct{}
 
+// wireCall serializes a call's chunk numbers with their writes.
+type wireCall struct {
+	id     string
+	mu     sync.Mutex
+	chunks map[string]int64
+}
+
 func withCallID(ctx context.Context, id string) context.Context {
-	return context.WithValue(ctx, callIDKey{}, id)
+	return context.WithValue(ctx, callIDKey{}, &wireCall{id: id})
+}
+
+func currentCallID(ctx context.Context) string {
+	if call, _ := ctx.Value(callIDKey{}).(*wireCall); call != nil {
+		return call.id
+	}
+	return ""
 }
 
 // Log writes one record to the application's log, in a table the subsystem
@@ -193,14 +198,14 @@ func (h *Host) Log(ctx context.Context, rec subsystem.LogRecord) {
 	if !ok || send == nil {
 		return
 	}
-	callID, _ := ctx.Value(callIDKey{}).(string)
+	callID := currentCallID(ctx)
 	_ = send(subsystem.Envelope{Type: subsystem.MsgLog, ID: callID, Log: &rec})
 }
 
 // Call invokes one host capability (a declared requirement) through the
 // host, under the current invoke's context.
 func (h *Host) Call(ctx context.Context, ref string, in any) (json.RawMessage, error) {
-	callID, _ := ctx.Value(callIDKey{}).(string)
+	callID := currentCallID(ctx)
 	if callID == "" {
 		return nil, fmt.Errorf("%w: host call outside an invoke", subsystem.ErrUnavailable)
 	}
@@ -371,9 +376,6 @@ func Serve(name string, caps []registry.Capability, host *Host, groups ...[]regi
 					delete(s.cancels, e.ID)
 					s.mu.Unlock()
 					cancel()
-					if host != nil {
-						host.forget(e.ID)
-					}
 				}()
 				s.invoke(ctx, e)
 			})
