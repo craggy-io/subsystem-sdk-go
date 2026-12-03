@@ -287,18 +287,26 @@ type Update struct {
 const (
 	// HintLab is the ID of the lab the call belongs to, as a JSON string.
 	// It is absent for a call outside any lab, and always absent for a
-	// capability whose scope is global.
+	// capability whose scope is profile or global.
 	HintLab = "lab"
 	// HintDataDir is the folder, as a JSON string, that holds the
 	// subsystem's private data for this call: the lab's folder when the
-	// call is in a lab, and the shared one otherwise. It exists.
+	// call is in a lab, the profile's outside one, and the machine's for a
+	// capability whose scope is global. It exists.
 	HintDataDir = "dataDir"
 	// HintSharedDataDir is the folder, as a JSON string, that holds the
-	// subsystem's private data shared by every lab. It is set on every
-	// call, in a lab or not, of a subsystem whose subsystem.yaml says
-	// data: {shared: true}, and absent for any other subsystem. Outside
-	// a lab it is the same folder as HintDataDir. It exists.
+	// subsystem's private data its profile keeps across labs. It is set
+	// for a subsystem whose subsystem.yaml says data: {shared: true}: on
+	// every call outside a lab, where it is the same folder as
+	// HintDataDir, and on a call in a lab only when the lab's manifest
+	// joins the subsystem's shared data. A lab that doesn't is kept to its
+	// own folder. It exists.
 	HintSharedDataDir = "sharedDataDir"
+	// HintImports are the other labs' folders of this subsystem the call's
+	// lab imports, read-only, as a JSON array of {lab, seq, dataDir}: seq
+	// is the point in the other lab's work the import is fixed at, 0 for
+	// all of it. The lab's manifest lists them; absent when it lists none.
+	HintImports = "imports"
 	// HintCaller is who the call is made for, as a JSON Caller. It is
 	// absent when the host doesn't know.
 	HintCaller = "caller"
