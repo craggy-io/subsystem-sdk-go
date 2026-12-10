@@ -28,10 +28,14 @@ type Host struct {
 	send    func(subsystem.Envelope) error
 	waiters map[string]chan subsystem.Envelope
 	seq     int
-	logs    bool // the host accepts log messages
-	notify  bool // the host accepts notify messages
-	streams bool // the host accepts chunk messages
-	typed   bool // the host accepts types messages
+	// gone is closed once Serve stops reading: no host reply arrives
+	// after that, so a host-call fails rather than waits.
+	gone     chan struct{}
+	goneOnce sync.Once
+	logs     bool // the host accepts log messages
+	notify   bool // the host accepts notify messages
+	streams  bool // the host accepts chunk messages
+	typed    bool // the host accepts types messages
 	// types is the set DeclareTypes last gave, and declared whether it
 	// was ever called.
 	types    []subsystem.TypeDecl
@@ -68,7 +72,7 @@ type Host struct {
 
 // NewHost builds an unbound Host for wiring domain ports.
 func NewHost() *Host {
-	return &Host{waiters: map[string]chan subsystem.Envelope{}, channels: map[string][]subsystem.Channel{}}
+	return &Host{waiters: map[string]chan subsystem.Envelope{}, channels: map[string][]subsystem.Channel{}, gone: make(chan struct{})}
 }
 
 // Channels declares the stream channels a capability sends chunks on, by
@@ -239,6 +243,8 @@ func (h *Host) Call(ctx context.Context, ref string, in any) (json.RawMessage, e
 		return nil, err
 	}
 	select {
+	case <-h.gone:
+		return nil, fmt.Errorf("%w: the host is no longer answering: the subsystem is stopping", subsystem.ErrUnavailable)
 	case e := <-ch:
 		if e.Error != nil {
 			// Preserve the host's registry code so the child's own
@@ -298,8 +304,11 @@ func Serve(name string, caps []registry.Capability, host *Host, groups ...[]regi
 	}
 	s := &server{reg: reg, host: host, out: os.Stdout, cancels: map[string]context.CancelFunc{}}
 	// Drain, or the host closing stdin: answer the calls in flight, then
-	// exit.
+	// exit. Nothing is read after that, so a host-call they make fails.
 	defer s.running.Wait()
+	if host != nil {
+		defer host.stopReading()
+	}
 	if host != nil {
 		host.mu.Lock()
 		host.send = s.send
@@ -639,4 +648,9 @@ func (s *server) fail(id string, err error) {
 	}
 	_ = s.send(subsystem.Envelope{Type: subsystem.MsgError, ID: id,
 		Error: &subsystem.CallError{Code: code, Message: msg}})
+}
+
+// stopReading is Serve no longer reading what the host sends.
+func (h *Host) stopReading() {
+	h.goneOnce.Do(func() { close(h.gone) })
 }
