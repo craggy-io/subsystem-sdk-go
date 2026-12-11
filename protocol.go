@@ -20,6 +20,10 @@ import (
 // read lines and write JSON can implement it. Stderr is diagnostics only.
 const ProtocolVersion = 1
 
+// HeaderWorkspace is the HTTP header carrying the workspace ID on calls to
+// the Harness core.
+const HeaderWorkspace = "Craggy-Workspace"
+
 // MaxMessageBytes bounds one wire line in either direction (64 MiB). A
 // capability result crosses as a single JSON line.
 const MaxMessageBytes = 64 << 20
@@ -285,9 +289,11 @@ type Update struct {
 // Hint keys the host sets on every invoke. A subsystem reads them with Hint
 // and cannot set them itself.
 const (
-	// HintLab is the ID of the lab the call belongs to, as a JSON string.
-	// It is absent for a call outside any lab, and always absent for a
-	// capability whose scope is profile or global.
+	// HintWorkspace is the ID of the workspace the call belongs to, as a JSON
+	// string. It is absent for a call outside any workspace, and always absent
+	// for a capability whose scope is profile, global, or host.
+	HintWorkspace = "workspace"
+	// HintLab is the deprecated transitional alias for HintWorkspace.
 	HintLab = "lab"
 	// HintDataDir is the folder, as a JSON string, that holds the
 	// subsystem's private data for this call: the lab's folder when the

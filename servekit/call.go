@@ -11,9 +11,17 @@ import (
 	subsystem "github.com/craggy-io/subsystem-sdk-go"
 )
 
-// Lab is the lab the call belongs to, or "" for a call outside any lab.
-// The host sets it; a subsystem can't.
-func Lab(ctx context.Context) string { return hintString(ctx, subsystem.HintLab) }
+// Workspace is the workspace the call belongs to, or "" for a call outside any
+// workspace. The host sets it; a subsystem can't.
+func Workspace(ctx context.Context) string {
+	if ws := hintString(ctx, subsystem.HintWorkspace); ws != "" {
+		return ws
+	}
+	return hintString(ctx, subsystem.HintLab)
+}
+
+// Lab is a deprecated alias for Workspace.
+func Lab(ctx context.Context) string { return Workspace(ctx) }
 
 // DataDir is the folder holding the subsystem's private data for this
 // call: the lab's when the call is in a lab, the shared one otherwise. It

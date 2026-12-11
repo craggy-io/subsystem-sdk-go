@@ -43,8 +43,8 @@ func TestNamesAndRefs(t *testing.T) {
 
 // Hints set by the host on a call's context are what a subsystem reads back.
 func TestHints(t *testing.T) {
-	ctx := subsystem.WithHints(context.Background(), map[string]json.RawMessage{"lab": json.RawMessage(`"alpha"`)})
-	if v, ok := subsystem.Hint(ctx, "lab"); !ok || string(v) != `"alpha"` {
+	ctx := subsystem.WithHints(context.Background(), map[string]json.RawMessage{subsystem.HintWorkspace: json.RawMessage(`"alpha"`)})
+	if v, ok := subsystem.Hint(ctx, subsystem.HintWorkspace); !ok || string(v) != `"alpha"` {
 		t.Errorf("Hint = %s, %v", v, ok)
 	}
 	if _, ok := subsystem.Hint(ctx, "missing"); ok {

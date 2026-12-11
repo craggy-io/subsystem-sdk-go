@@ -23,16 +23,18 @@ type Reference struct {
 	Digest string `json:"digest"`
 	// Size is the content's length in bytes.
 	Size int64 `json:"size"`
-	// Lab is the lab the content belongs to, or empty for shared content.
-	// The owner refuses a read from another lab.
+	// Workspace is the workspace the content belongs to, or empty for shared
+	// content. The owner refuses a read from another workspace.
+	Workspace string `json:"workspace,omitempty"`
+	// Lab is the deprecated transitional alias for Workspace.
 	Lab string `json:"lab,omitempty"`
 }
 
 // ReferenceTo names content a subsystem has just stored: it fills in the
 // digest and the size from the content itself.
-func ReferenceTo(typ, owner, id string, content []byte, lab string) Reference {
+func ReferenceTo(typ, owner, id string, content []byte, workspace string) Reference {
 	sum := sha256.Sum256(content)
-	return Reference{Type: typ, Owner: owner, ID: id, Digest: "sha256:" + hex.EncodeToString(sum[:]), Size: int64(len(content)), Lab: lab}
+	return Reference{Type: typ, Owner: owner, ID: id, Digest: "sha256:" + hex.EncodeToString(sum[:]), Size: int64(len(content)), Workspace: workspace, Lab: workspace}
 }
 
 // MaxReadBytes is the most one read returns. Larger content is read in
