@@ -2,7 +2,7 @@ module github.com/craggy-io/subsystem-sdk-go
 
 go 1.27.3
 
-require github.com/craggy-io/capability-services v0.3.2-0.20261113213145-4e267a3e6749
+require github.com/craggy-io/capability-services v0.3.2-0.20261204095225-0f2beb688729
 
 require (
 	github.com/craggy-io/foundation-kit v0.0.0-20261203222415-b23223917d94 // indirect

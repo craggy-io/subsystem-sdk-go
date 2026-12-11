@@ -288,11 +288,23 @@ func ServeUnits(name string, host *Host, units ...Unit) error {
 	return Serve(name, caps, host, groups...)
 }
 
+// A call here is a job in the private registry, and a finished job keeps
+// its whole result: for an hour by default, as a host's does for whoever
+// asks for it later. Nobody asks a subsystem later: invoke waits for the
+// job and sends its result at once, and the host keeps the job from then
+// on. Kept an hour, a store answering a scan's file reads held every file
+// it had served (19 GB of a 63 GB machine). A finished job is kept only
+// long enough for its own invoke to have read it.
+const (
+	jobKeep      = 10 * time.Second
+	jobKeepBytes = 32 << 20
+)
+
 // Serve runs the protocol on stdin/stdout until drain or EOF. caps and
 // groups are served through a private registry so schemas, checks, jobs
 // and progress behave exactly as they did in-process.
 func Serve(name string, caps []registry.Capability, host *Host, groups ...[]registry.Group) error {
-	reg := registry.New()
+	reg := registry.New(registry.KeepJobs(jobKeep), registry.KeepJobBytes(jobKeepBytes))
 	defer reg.Close()
 	if err := reg.Add(caps...); err != nil {
 		return err

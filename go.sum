@@ -1,5 +1,7 @@
 github.com/craggy-io/capability-services v0.3.2-0.20261113213145-4e267a3e6749 h1:j66Fb4On/uNA/HAJRGafIcaMDErM/ZLKiejYx94azjA=
 github.com/craggy-io/capability-services v0.3.2-0.20261113213145-4e267a3e6749/go.mod h1:zxeJsNvalYg3Co/wK1cZEzDJ6zA4zieFdyQiZomuEyM=
+github.com/craggy-io/capability-services v0.3.2-0.20261204095225-0f2beb688729 h1:ALTWqqkJt4q5TNLZH4OPLI+5tyWE260p2PoijlO57Jo=
+github.com/craggy-io/capability-services v0.3.2-0.20261204095225-0f2beb688729/go.mod h1:zxeJsNvalYg3Co/wK1cZEzDJ6zA4zieFdyQiZomuEyM=
 github.com/craggy-io/foundation-kit v0.0.0-20261107163733-c46d9e6ce3cc h1:KyGyrIhgSdxtiVA8g903pDPmoulSYFuz23OLu+t9m1Y=
 github.com/craggy-io/foundation-kit v0.0.0-20261107163733-c46d9e6ce3cc/go.mod h1:grT6r7EVfoxyZ6/GiQuocUvqLOCAsMSh5oOwdzwuHdg=
 github.com/craggy-io/foundation-kit v0.0.0-20261203222415-b23223917d94 h1:+e4/4uZ5USsdAa4ekQtNWgcssaa+6tIYA2+fVKNETEE=
