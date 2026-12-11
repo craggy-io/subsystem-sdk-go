@@ -208,7 +208,11 @@ func main() {
 
 	whoami := registry.Func(ns+".whoami", "Report what the host said about this call",
 		func(ctx context.Context, in map[string]any) (map[string]any, error) {
-			out := map[string]any{"caller": nil, "sharedDataDir": servekit.SharedDataDir(ctx)}
+			out := map[string]any{
+				"caller":        nil,
+				"sharedDataDir": servekit.SharedDataDir(ctx),
+				"blobPoolDir":   servekit.BlobPoolDir(ctx),
+			}
 			if caller, ok := servekit.Caller(ctx); ok {
 				out["caller"] = caller
 			}

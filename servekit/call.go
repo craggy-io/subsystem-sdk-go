@@ -28,6 +28,14 @@ func SharedDataDir(ctx context.Context) string {
 	return hintString(ctx, subsystem.HintSharedDataDir)
 }
 
+// BlobPoolDir is the folder holding the subsystem's profile-wide immutable
+// content-addressed blob pool. It is "" unless the subsystem's subsystem.yaml
+// says data: {blobPool: true}. The host sets it on every call, including
+// isolated and ephemeral trial labs; a subsystem can't.
+func BlobPoolDir(ctx context.Context) string {
+	return hintString(ctx, subsystem.HintBlobPoolDir)
+}
+
 // Caller is who the call is made for: the person, an agent with the
 // person as its parent, or a script, and through which subsystem the call
 // came when another subsystem made it. ok is false when the host didn't
