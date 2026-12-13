@@ -341,6 +341,10 @@ type Caller struct {
 	// the host, when one did. The caller is still whoever that
 	// subsystem was itself called for.
 	Via string `json:"via,omitempty"`
+	// Run is the run the caller acts in, when it acts in one: for an
+	// agent working a round of a loop run, that loop run (the root every
+	// round of it shares).
+	Run string `json:"run,omitempty"`
 }
 
 // Person is the caller at the top of the chain: the one who started
